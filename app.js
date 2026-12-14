@@ -5,7 +5,7 @@
    (V 7.1, BLV), Open Food Facts, USDA FoodData Central.
    ========================================================= */
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -66,6 +66,7 @@ const P = {
   up: '<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>',
   bolt: '<path d="M13 3 5.5 13.5H12L11 21l7.5-10.5H12z"/>',
   list: '<path d="M8 6.5h12M8 12h12M8 17.5h12M4 6.5h.01M4 12h.01M4 17.5h.01"/>',
+  pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
   shield: '<path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6.3z"/><path d="M8.8 12.2l2.2 2.1 4.2-4.3"/>',
 };
 const I = (n, w = 1.5) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`;
@@ -385,11 +386,175 @@ function nutrTable(tot, opts = {}) {
     const inc = !allMiss && miss[k] > 0;
     const pct = ref && !allMiss ? v / ref.v : null;
     const col = ref?.max ? (pct > 1 ? 'var(--rose)' : 'var(--mint)') : (pct >= 1 ? 'var(--mint)' : pct >= 0.66 ? 'var(--butter)' : 'var(--peach)');
-    h += `<div class="nr"><div class="top2"><span>${label}${inc ? '<span class="inc" title="unvollständig"></span>' : ''}</span><span class="v">${allMiss ? '<span class="muted">nicht erfasst</span>' : fmt(v, 'auto') + ' ' + unit}${ref && !allMiss ? `<span class="muted"> / ${ref.max ? 'max ' : ''}${fmt(ref.v, 'auto')} · ${fmt(pct * 100)} %</span>` : ''}</span></div>${ref && !allMiss ? `<div class="bar"><i style="width:${clamp(pct, 0, 1) * 100}%;background:${col}"></i></div>` : ''}</div>`;
+    h += `<button class="nr" data-a="info" data-k="${k}" data-v="${allMiss ? '' : v}" style="display:block;width:100%;text-align:left"><div class="top2"><span>${label}<span class="ii">i</span>${inc ? '<span class="inc" title="unvollständig"></span>' : ''}</span><span class="v">${allMiss ? '<span class="muted">nicht erfasst</span>' : fmt(v, 'auto') + ' ' + unit}${ref && !allMiss ? `<span class="muted"> / ${ref.max ? 'max ' : ''}${fmt(ref.v, 'auto')} · ${fmt(pct * 100)} %</span>` : ''}</span></div>${ref && !allMiss ? `<div class="bar"><i style="width:${clamp(pct, 0, 1) * 100}%;background:${col}"></i></div>` : ''}</button>`;
   }
-  h += '</div>';
+  h += '</div><p class="tiny muted" style="margin:10px 2px 0">Tippe auf einen Nährstoff für Funktion, Mangel, Überversorgung und gute Lebensmittelquellen.</p>';
   if (Object.values(miss).some(x => x > 0 && x < n)) h += `<p class="small muted" style="margin-top:12px"><span class="inc" style="margin:0 6px 0 0"></span>Für mindestens einen Eintrag fehlt dieser Wert in der Datenquelle. Der angezeigte Wert ist deshalb ein Minimum.</p>`;
   return h;
+}
+
+
+/* ---------- Wissenskasten ----------
+   Quellen: D-A-CH-Referenzwerte (DGE/ÖGE/SGE), EFSA Tolerable Upper Intake Levels (UL).
+   f = Funktion, lo = zu wenig, hi = zu viel, ul = Obergrenze, note = Hinweis */
+const KNOW = {
+  kcal: { f: 'Energie aus Protein, Kohlenhydraten, Fett, Alkohol und Nahrungsfasern. Der Bedarf hängt von Grundumsatz und körperlicher Aktivität ab.', lo: 'Länger anhaltendes Energiedefizit: Gewichtsverlust, Müdigkeit, Kälteempfindlichkeit, Leistungsabfall, bei Frauen Zyklusstörungen; bei starkem Defizit Verlust von Muskelmasse und Knochendichte.', hi: 'Anhaltender Überschuss: Gewichtszunahme (überwiegend Fettgewebe).', note: 'Die kcal-Angaben der Datenbanken haben je nach Lebensmittel eine Unsicherheit von etwa 10–20 %.' },
+  prot: { f: 'Baustoff für Muskeln, Enzyme, Hormone, Antikörper und Transportproteine.', lo: 'Abbau von Muskelmasse, Schwäche, schlechtere Wundheilung, Infektanfälligkeit; bei schwerem Mangel Ödeme.', hi: 'Bei gesunden Nieren bis etwa 2 g/kg Körpergewicht unproblematisch. Bei Nierenerkrankungen ärztlich abklären.', note: 'D-A-CH: 0,8 g/kg Körpergewicht für Erwachsene. Bei Krafttraining oder im Kaloriendefizit werden oft 1,2–2 g/kg empfohlen.' },
+  carb: { f: 'Wichtigste schnell verfügbare Energiequelle, vor allem für Gehirn und intensive Muskelarbeit.', lo: 'Bei sehr geringer Zufuhr: Müdigkeit, geringere Leistung bei intensivem Sport, Ketose.', hi: 'Ein Überschuss wirkt sich vor allem über die Energiebilanz aus. Entscheidend ist die Qualität: Vollkorn und Ballaststoffe statt Zucker.', note: 'Angezeigt werden «verfügbare» Kohlenhydrate, also ohne Nahrungsfasern.' },
+  fat: { f: 'Energiespeicher, Bestandteil der Zellmembranen, Träger der fettlöslichen Vitamine A, D, E und K, Lieferant essenzieller Fettsäuren.', lo: 'Sehr wenig Fett: schlechtere Aufnahme der Vitamine A, D, E und K, Mangel an essenziellen Fettsäuren, Hormonstörungen.', hi: 'Hohe Energiedichte. Bei viel gesättigten Fettsäuren steigt das LDL-Cholesterin.', note: 'Richtwert: etwa 30 % der Energie, bevorzugt aus ungesättigten Fettsäuren.' },
+  fiber: { f: 'Fördert die Darmtätigkeit und das Sättigungsgefühl, ernährt die Darmbakterien und flacht den Blutzuckeranstieg ab.', lo: 'Verstopfung. Langfristig ist eine geringe Zufuhr mit einem höheren Risiko für Darmkrebs, Typ-2-Diabetes und Herz-Kreislauf-Erkrankungen verbunden.', hi: 'Bei schneller Steigerung Blähungen und Bauchschmerzen. Steigere die Menge schrittweise und trinke genug.', note: 'Richtwert: mindestens 30 g pro Tag.' },
+  sugar: { f: 'Schnell verfügbare Energie. Einen physiologischen Bedarf an zugesetztem Zucker gibt es nicht.', lo: 'Kein Mangel möglich.', hi: 'Karies, hohe Energiezufuhr bei geringer Sättigung. Viel zugesetzter Zucker ist mit Übergewicht und Typ-2-Diabetes verbunden.', ul: 'WHO: freier Zucker unter 10 % der Energie (≈ 50 g), idealerweise unter 5 %.', note: 'Der Wert umfasst alle Zucker, also auch Fruchtzucker aus Obst und Milchzucker. Der WHO-Richtwert bezieht sich nur auf zugesetzten Zucker sowie Zucker aus Honig, Sirup und Saft.' },
+  starch: { f: 'Komplexes Kohlenhydrat aus Getreide, Kartoffeln und Hülsenfrüchten. Wird langsamer zu Glukose abgebaut als Zucker.' },
+  sfa: { f: 'Energieträger und Membranbestandteil. Der Körper kann gesättigte Fettsäuren selbst bilden.', hi: 'Erhöhen das LDL-Cholesterin und damit das Risiko für Herz-Kreislauf-Erkrankungen.', ul: 'Empfehlung: unter 10 % der Energie (bei 2000 kcal ≈ 22 g).', note: 'Hauptquellen: Butter, Rahm, Käse, Wurst, Kokos- und Palmfett.' },
+  mufa: { f: 'Vor allem Ölsäure (Olivenöl, Rapsöl, Nüsse, Avocado). Ersetzt man damit gesättigte Fettsäuren, sinkt das LDL-Cholesterin.' },
+  pufa: { f: 'Umfassen die essenziellen Omega-6- und Omega-3-Fettsäuren. Ersetzt man damit gesättigte Fettsäuren, sinkt das kardiovaskuläre Risiko.', note: 'Richtwert: etwa 7–10 % der Energie.' },
+  la: { f: 'Essenzielle Omega-6-Fettsäure, die der Körper nicht selbst bilden kann. Wichtig für Haut und Zellmembranen und Ausgangsstoff für Gewebshormone.', lo: 'Selten. Schuppige Haut, schlechte Wundheilung.', note: 'D-A-CH: 2,5 % der Energie (bei 2000 kcal ≈ 5,5 g). Quellen: Sonnenblumen-, Distel-, Maiskeimöl, Nüsse.' },
+  ala: { f: 'Essenzielle pflanzliche Omega-3-Fettsäure. Der Körper wandelt nur einen kleinen Teil (unter 10 %) in EPA und DHA um.', lo: 'Selten. Hautveränderungen, neurologische Symptome.', note: 'D-A-CH: 0,5 % der Energie (bei 2000 kcal ≈ 1,1 g). Quellen: Leinsamen und Leinöl, Rapsöl, Baumnüsse, Chiasamen.' },
+  epa: { f: 'Langkettige Omega-3-Fettsäure. Wirkt entzündungshemmend, senkt die Triglyceride und ist wichtig für Herz und Gefässe.', note: 'EFSA: 250 mg EPA + DHA pro Tag, das entspricht etwa 1–2 Portionen fettem Seefisch pro Woche.' },
+  dha: { f: 'Langkettige Omega-3-Fettsäure. Baustein von Gehirn und Netzhaut.', lo: 'Eine geringe Zufuhr ist mit einem höheren kardiovaskulären Risiko verbunden. In der Schwangerschaft ist DHA wichtig für die Entwicklung des Kindes.', note: 'EFSA: 250 mg EPA + DHA pro Tag, in der Schwangerschaft zusätzlich 100–200 mg DHA. Vegane Alternative: Algenöl.' },
+  chol: { f: 'Baustein der Zellmembranen, Vorstufe von Steroidhormonen, Vitamin D und Gallensäuren. Der Körper bildet den Grossteil selbst.', hi: 'Das Cholesterin aus der Nahrung beeinflusst den Blutcholesterinspiegel bei den meisten Menschen nur mässig. Gesättigte Fettsäuren wirken stärker.', note: 'Es gibt keinen Referenzwert mehr.' },
+  vitA: { f: 'Sehvorgang (Dämmerungssehen), Wachstum und Erhalt von Haut und Schleimhäuten, Immunsystem, Zelldifferenzierung.', lo: 'Nachtblindheit, trockene Augen (Xerophthalmie), trockene Haut, Infektanfälligkeit. In Europa selten.', hi: 'Nur durch Retinol, also tierisches Vitamin A oder Supplemente: Kopfschmerzen, Übelkeit, Leberschäden, geringere Knochendichte. In der Schwangerschaft fruchtschädigend. Betacarotin aus Lebensmitteln ist nicht toxisch.', ul: 'EFSA: 3000 µg Retinol pro Tag. Gilt nicht für Betacarotin.', note: 'RAE = Retinol-Aktivitätsäquivalente: Retinol + Betacarotin/12. Leber enthält sehr viel Retinol, in der Schwangerschaft deshalb meiden.' },
+  retinol: { f: 'Vorgeformtes Vitamin A aus tierischen Lebensmitteln (Leber, Eier, Milchprodukte).', hi: 'Siehe Vitamin A: Leberschäden, Knochen, in der Schwangerschaft fruchtschädigend.', ul: 'EFSA: 3000 µg pro Tag.' },
+  bcar: { f: 'Pflanzliche Vorstufe von Vitamin A (Provitamin A) und Antioxidans. Der Körper wandelt nur so viel um, wie er braucht.', hi: 'Aus Lebensmitteln unbedenklich. Bei sehr hoher Zufuhr harmlose Gelbfärbung der Haut (Carotinodermie), die sich zurückbildet. Hochdosierte Supplemente (über 15 mg pro Tag) erhöhten bei Raucherinnen und Rauchern in Studien das Lungenkrebsrisiko.', note: 'Quellen: Karotten, Süsskartoffeln, Kürbis, Spinat, Grünkohl, Aprikosen.' },
+  b1: { f: 'Coenzym im Kohlenhydratstoffwechsel. Wichtig für Nerven- und Muskelfunktion.', lo: 'Müdigkeit, Reizbarkeit, Konzentrationsstörungen, Muskelschwäche. Schwerer Mangel: Beriberi, Wernicke-Enzephalopathie (vor allem bei Alkoholabhängigkeit).', hi: 'Aus Lebensmitteln nicht bekannt. Es gibt keine Obergrenze.', note: 'Quellen: Vollkorn, Hülsenfrüchte, Schweinefleisch, Sonnenblumenkerne.' },
+  b2: { f: 'Bestandteil von Coenzymen (FAD, FMN) im Energiestoffwechsel. Antioxidativer Schutz.', lo: 'Eingerissene Mundwinkel (Rhagaden), Entzündungen von Mundschleimhaut und Zunge, Hautveränderungen, Lichtempfindlichkeit der Augen.', hi: 'Nicht bekannt, es gibt keine Obergrenze. Überschüsse färben den Urin gelb.', note: 'Quellen: Milch und Milchprodukte, Eier, Fleisch, Pilze, Mandeln.' },
+  niacinEq: { f: 'Niacin-Äquivalente = Niacin + Tryptophan/60. Der Körper kann Niacin aus der Aminosäure Tryptophan bilden. Massgeblich für die Bedarfsdeckung.', lo: 'Pellagra: Hautentzündung (Dermatitis), Durchfall, Demenz. In Europa sehr selten.', hi: 'Nur durch Supplemente: Nikotinsäure verursacht Hautrötung (Flush), hohe Dosen schädigen die Leber.', ul: 'EFSA: Nikotinsäure 10 mg/Tag, Nikotinamid 900 mg/Tag (nur Supplemente).' },
+  niacin: { f: 'Vitamin B3. Coenzym (NAD/NADP) in über 400 Stoffwechselreaktionen, vor allem im Energiestoffwechsel.', note: 'Für den Bedarf zählen die Niacin-Äquivalente (siehe dort).' },
+  panto: { f: 'Vitamin B5. Bestandteil von Coenzym A, zentral für den Fett-, Kohlenhydrat- und Eiweissstoffwechsel.', lo: 'Sehr selten, weil es in fast allen Lebensmitteln vorkommt. Kribbeln und Brennen in den Füssen («burning feet»), Müdigkeit.', hi: 'Nicht bekannt.' },
+  b6: { f: 'Coenzym im Aminosäurestoffwechsel. Wichtig für die Bildung von Neurotransmittern, Hämoglobin und das Immunsystem.', lo: 'Hautentzündungen, Mundwinkelrhagaden, Anämie, Reizbarkeit, depressive Verstimmung, Nervenstörungen.', hi: 'Nur durch Supplemente: periphere Neuropathie (Kribbeln und Taubheit in Händen und Füssen).', ul: 'EFSA: 12 mg pro Tag.', note: 'Quellen: Fisch, Geflügel, Kartoffeln, Bananen, Hülsenfrüchte, Vollkorn.' },
+  folate: { f: 'Zellteilung und Blutbildung, DNA-Synthese. In der Frühschwangerschaft entscheidend für die Entwicklung des Neuralrohrs.', lo: 'Megaloblastäre Anämie (Müdigkeit, Blässe), Schleimhautveränderungen. In der Schwangerschaft erhöhtes Risiko für Neuralrohrdefekte beim Kind.', hi: 'Aus Lebensmitteln unbedenklich. Synthetische Folsäure in hoher Dosis kann einen Vitamin-B12-Mangel verschleiern.', ul: 'EFSA: 1000 µg synthetische Folsäure pro Tag.', note: 'Bei Kinderwunsch wird empfohlen, zusätzlich 400 µg Folsäure pro Tag einzunehmen, ab mindestens 4 Wochen vor der Schwangerschaft. Quellen: Blattgemüse, Hülsenfrüchte, Vollkorn, Orangen.' },
+  b12: { f: 'Blutbildung, Zellteilung, Funktion des Nervensystems (Myelinscheiden), Abbau von Homocystein.', lo: 'Müdigkeit, megaloblastäre Anämie, Kribbeln und Taubheitsgefühle, Gangunsicherheit, Konzentrations- und Gedächtnisstörungen. Nervenschäden können bleiben. Die Leber speichert B12 für mehrere Jahre, deshalb entwickelt sich ein Mangel langsam.', hi: 'Nicht bekannt, es gibt keine Obergrenze.', note: 'Kommt praktisch nur in tierischen Lebensmitteln vor. Bei veganer Ernährung immer supplementieren. Die Versorgung lässt sich über Holo-Transcobalamin im Blut prüfen.' },
+  vitC: { f: 'Antioxidans, Kollagenbildung (Bindegewebe, Haut, Gefässe), Immunsystem. Verbessert die Aufnahme von pflanzlichem Eisen.', lo: 'Müdigkeit, Infektanfälligkeit, schlechte Wundheilung. Skorbut (Zahnfleischbluten, Einblutungen) ist in Europa sehr selten.', hi: 'Ab etwa 1 g pro Tag Durchfall und Magen-Darm-Beschwerden. Bei Veranlagung erhöhtes Risiko für Nierensteine.', note: 'Raucherinnen und Raucher haben einen höheren Bedarf (+50 %). Quellen: Paprika, Kiwi, Zitrusfrüchte, Brokkoli, Beeren.' },
+  vitD: { f: 'Calcium- und Phosphataufnahme, Knochenmineralisierung, Muskelfunktion, Immunsystem.', lo: 'Bei Kindern Rachitis, bei Erwachsenen Osteomalazie (Knochenerweichung), Knochenschmerzen, Muskelschwäche. Langfristig erhöhtes Osteoporose- und Sturzrisiko.', hi: 'Nur durch Supplemente: Hyperkalzämie mit Übelkeit, Durst, Nierensteinen und Nierenschäden.', ul: 'EFSA: 100 µg (4000 IE) pro Tag.', note: 'Der Referenzwert von 20 µg gilt ohne Eigenbildung in der Haut. Über die Ernährung kommt man meist nur auf 2–4 µg. In der Schweiz bildet die Haut von etwa Oktober bis März kaum Vitamin D. Das BLV empfiehlt Erwachsenen 15 µg (600 IE), ab 60 Jahren 20 µg (800 IE). Der Status lässt sich über 25-OH-Vitamin-D im Blut bestimmen.' },
+  vitE: { f: 'Wichtigstes fettlösliches Antioxidans. Schützt Zellmembranen und mehrfach ungesättigte Fettsäuren vor Oxidation.', lo: 'Bei Gesunden selten, meist nur bei gestörter Fettaufnahme. Nervenschäden (Gangunsicherheit, Neuropathie), Muskelschwäche, hämolytische Anämie.', hi: 'Nur durch Supplemente: erhöhte Blutungsneigung, vor allem zusammen mit Blutverdünnern.', ul: 'EFSA: 300 mg pro Tag.', note: 'Der Bedarf steigt mit der Zufuhr an mehrfach ungesättigten Fettsäuren. Quellen: Pflanzenöle, Nüsse, Samen, Weizenkeime.' },
+  k: { f: 'Wichtigster Mineralstoff innerhalb der Zellen. Steuert Nerven- und Muskelerregbarkeit, Herzrhythmus und Blutdruck.', lo: 'Muskelschwäche, Krämpfe, Verstopfung, Herzrhythmusstörungen. Meist durch Erbrechen, Durchfall oder Entwässerungsmittel, selten durch die Ernährung.', hi: 'Bei gesunden Nieren wird der Überschuss ausgeschieden. Bei Nierenerkrankungen oder bestimmten Medikamenten drohen Herzrhythmusstörungen.', note: 'Eine kaliumreiche Ernährung senkt den Blutdruck. Quellen: Gemüse, Kartoffeln, Hülsenfrüchte, Bananen, Trockenfrüchte, Nüsse.' },
+  na: { f: 'Wichtigster Mineralstoff ausserhalb der Zellen. Reguliert Wasserhaushalt, Blutvolumen und Nervenleitung.', lo: 'Durch die Ernährung kaum möglich. Bei sehr starkem Schwitzen oder übermässigem Trinken kann der Natriumspiegel im Blut sinken (Hyponatriämie): Kopfschmerzen, Übelkeit, Verwirrtheit.', hi: 'Erhöht den Blutdruck und damit das Risiko für Schlaganfall und Herz-Kreislauf-Erkrankungen.', ul: '1500 mg Natrium als Schätzwert für eine angemessene Zufuhr. 2000 mg Natrium ≈ 5 g Salz.', note: 'Die App erfasst kein Salz, das du beim Kochen oder am Tisch hinzufügst. Der tatsächliche Wert liegt deshalb meist höher.' },
+  cl: { f: 'Wasser- und Säure-Basen-Haushalt, Bestandteil der Magensäure.', lo: 'Selten, meist bei starkem Erbrechen.', hi: 'Siehe Salz (Natriumchlorid).' },
+  ca: { f: 'Hauptbestandteil von Knochen und Zähnen. Wichtig für Muskelkontraktion, Nervenleitung und Blutgerinnung.', lo: 'Langfristig geringere Knochendichte und erhöhtes Osteoporoserisiko. Der Blutspiegel bleibt dabei meist normal, weil der Körper Calcium aus den Knochen holt.', hi: 'Vor allem durch Supplemente: Verstopfung, Nierensteine, Hyperkalzämie.', ul: 'EFSA: 2500 mg pro Tag.', note: 'Quellen: Milchprodukte, besonders Hartkäse, calciumreiches Mineralwasser (über 300 mg/l), Grünkohl, Brokkoli, Mandeln, calciumangereicherte Pflanzendrinks.' },
+  mg: { f: 'Cofaktor von über 300 Enzymen. Energiestoffwechsel, Muskel- und Nervenfunktion, Knochen.', lo: 'Muskelkrämpfe (vor allem in den Waden), Muskelzucken, Müdigkeit, Reizbarkeit, Herzrhythmusstörungen.', hi: 'Aus Lebensmitteln unbedenklich. Supplemente verursachen ab etwa 250 mg Durchfall.', ul: 'EFSA: 250 mg pro Tag aus Supplementen (zusätzlich zur Nahrung).', note: 'Quellen: Vollkorn, Haferflocken, Hülsenfrüchte, Nüsse, Kürbis- und Sonnenblumenkerne, dunkle Schokolade, magnesiumreiches Mineralwasser.' },
+  p: { f: 'Bestandteil von Knochen, Zähnen, DNA und ATP (Energieträger). Säure-Basen-Haushalt.', lo: 'Durch die Ernährung praktisch nicht möglich.', hi: 'Langfristig hohe Zufuhr aus Phosphat-Zusatzstoffen (Schmelzkäse, Wurst, Cola) wird mit Gefäss- und Knochenschäden in Verbindung gebracht, vor allem bei Nierenerkrankungen.' },
+  fe: { f: 'Sauerstofftransport im Blut (Hämoglobin) und im Muskel (Myoglobin), Energiestoffwechsel, Immunsystem.', lo: 'Eisenmangel und später Anämie: Müdigkeit, Blässe, Leistungsabfall, Kurzatmigkeit bei Belastung, Konzentrationsstörungen, Kälteempfindlichkeit, Haarausfall, brüchige Nägel, eingerissene Mundwinkel. Frauen sind wegen der Menstruation häufiger betroffen.', hi: 'Aus Lebensmitteln selten. Supplemente können Übelkeit und Verstopfung verursachen. Bei erblicher Hämochromatose lagert sich Eisen in den Organen ab.', ul: 'EFSA (2024): sichere Zufuhr bis 40 mg pro Tag.', note: 'Eisen aus Fleisch und Fisch wird zu 15–35 % aufgenommen, pflanzliches Eisen nur zu 2–15 %. Vitamin C in derselben Mahlzeit verbessert die Aufnahme. Kaffee, Schwarztee und Calcium zur Mahlzeit hemmen sie. Die Speicher lassen sich über Ferritin im Blut prüfen.' },
+  zn: { f: 'Bestandteil von über 300 Enzymen. Immunsystem, Wundheilung, Haut, Haare, Geschmack, Fruchtbarkeit.', lo: 'Infektanfälligkeit, schlechte Wundheilung, Haarausfall, Hautveränderungen, Geschmacks- und Riechstörungen.', hi: 'Nur durch Supplemente: Übelkeit. Langfristig behindert viel Zink die Kupferaufnahme (Kupfermangel, Anämie).', ul: 'EFSA: 25 mg pro Tag.', note: 'Phytat aus Vollkorn und Hülsenfrüchten hemmt die Aufnahme. Bei pflanzenbetonter Ernährung ist der Bedarf deshalb höher. Quellen: Fleisch, Käse, Kürbiskerne, Haferflocken, Linsen.' },
+  i: { f: 'Bestandteil der Schilddrüsenhormone, die Stoffwechsel, Wachstum und Gehirnentwicklung steuern.', lo: 'Vergrösserte Schilddrüse (Kropf), Schilddrüsenunterfunktion: Müdigkeit, Kälteempfindlichkeit, Gewichtszunahme, Verstopfung, trockene Haut. In der Schwangerschaft gefährdet ein Mangel die Gehirnentwicklung des Kindes.', hi: 'Schilddrüsenfunktionsstörungen (Über- oder Unterfunktion), vor allem bei vorbestehender Schilddrüsenerkrankung.', ul: 'EFSA: 600 µg pro Tag.', note: 'In der Schweiz kommt Jod vor allem aus jodiertem Salz (25 mg/kg, also 5 g ≈ 125 µg). Jodsalz beim Kochen erfasst die App nicht. Weitere Quellen: Meeresfisch, Milchprodukte, Eier.' },
+  se: { f: 'Bestandteil antioxidativer Enzyme (Glutathionperoxidasen). Schilddrüsenstoffwechsel, Immunsystem.', lo: 'Muskelschwäche, Störungen der Schilddrüsenfunktion, geschwächte Immunabwehr. In Gebieten mit extrem selenarmen Böden tritt eine Herzmuskelerkrankung auf (Keshan-Krankheit).', hi: 'Selenose: Haarausfall, brüchige Nägel, Knoblauchgeruch im Atem, Hautausschlag, Nervenschäden.', ul: 'EFSA (2023): 255 µg pro Tag.', note: 'Die Böden in der Schweiz und Europa sind selenarm. Paranüsse enthalten sehr viel, aber stark schwankend: höchstens 1–2 Stück pro Tag. Quellen: Fisch, Eier, Fleisch.' },
+  salt: { f: 'Natriumchlorid. Lieferant von Natrium und Chlorid. In der Schweiz meist jodiert und fluoridiert.', hi: 'Erhöht den Blutdruck. Langfristig steigt das Risiko für Schlaganfall, Herz- und Nierenerkrankungen.', ul: 'WHO und BLV: höchstens 5 g pro Tag. In der Schweiz liegt der Durchschnitt bei etwa 9 g.', note: 'Salz, das du beim Kochen oder am Tisch hinzufügst, ist nicht erfasst. Der tatsächliche Wert liegt deshalb meist höher.' },
+  water: { f: 'Lösungs- und Transportmittel, Temperaturregulation. Der Körper besteht zu 50–60 % aus Wasser.', lo: 'Schon bei 2 % Flüssigkeitsverlust: Kopfschmerzen, Müdigkeit, Konzentrationsstörungen, dunkler Urin, Verstopfung.', hi: 'Bei extremen Mengen (mehrere Liter in kurzer Zeit) Hyponatriämie.', note: 'Hier ist das Wasser aus allen Lebensmitteln und Getränken zusammengezählt. Richtwert für die Getränke allein: etwa 1,5 l pro Tag, bei Hitze und Sport mehr.' },
+  alc: { f: 'Ethanol, 7 kcal pro Gramm. Kein Nährstoff, es gibt keinen Bedarf.', hi: 'Erhöht unter anderem das Risiko für Krebs (Brust, Darm, Leber, Speiseröhre), Leber- und Herzerkrankungen, Bluthochdruck und Abhängigkeit. Stört Schlaf und Regeneration.', ul: 'Es gibt keine risikofreie Menge. Weniger ist besser.' },
+  caf: { f: 'Anregend auf das Nervensystem: steigert Wachheit und Konzentration und kann die Leistung im Ausdauersport verbessern. Wirkt etwa 3–6 Stunden.', lo: 'Kein Mangel möglich. Wer regelmässig Koffein trinkt und plötzlich aufhört, kann Entzugssymptome bekommen: Kopfschmerzen, Müdigkeit.', hi: 'Unruhe, Nervosität, Herzrasen, Schlafstörungen, Magenbeschwerden, Angstgefühle.', ul: 'EFSA: bis 400 mg pro Tag und bis 200 mg auf einmal unbedenklich, in der Schwangerschaft bis 200 mg pro Tag.', note: 'Die Koffeinwerte sind Schätzungen je Getränkeart: Espresso ca. 60–80 mg, Tasse Kaffee ca. 80–100 mg, Schwarztee ca. 40 mg, Cola (330 ml) ca. 33 mg.' },
+};
+
+/* Übliche Portionsgrössen (g) nach Kategorie der Schweizer Nährwertdatenbank */
+function portionFor(f) {
+  const c = norm(f.cat || ''), n = norm(f.name);
+  if (/sauce|dressing|mayonnaise/.test(n)) return 20;
+  if (/schale|pure\b|puree|konzentrat|kondensmilch|melasse|sirup|honig|konfit/.test(n)) return 20;
+  if (/fette und ole/.test(c)) return 10;
+  if (/getrocknet/.test(n) && /hulsenfruchte/.test(c)) return 60;
+  if (/texturiert|mehl|getrocknet|pulver|dorr/.test(n)) return 30;
+  if (/getranke|trinkwasser|mineralwasser/.test(c)) return 250;
+  if (/ol\b|ole|oel/.test(n) && /fette und ole/.test(c)) return 10;
+  if (/butter|margarine/.test(n)) return 10;
+  if (/rahm/.test(n)) return 30;
+  if (/nusse, samen/.test(c)) return 30;
+  if (/kase/.test(c) || /kase/.test(n)) return 40;
+  if (/joghurt|quark|skyr/.test(n)) return 180;
+  if (/milch\b|milch\//.test(c) && /milch/.test(n)) return 200;
+  if (/eier/.test(c)) return 60;
+  if (/wurstwaren/.test(c)) return 50;
+  if (/fisch|fleisch|innereien/.test(c)) return /leber|niere|herz|zunge|hirn/.test(n) ? 100 : 150;
+  if (/brot|flocken|cerealien/.test(c)) return /flocken|musli|cerealien/.test(n) ? 50 : 80;
+  if (/gekocht|zubereitet/.test(n)) return 200;
+  if (/getreideprodukte|hulsenfruchte/.test(c)) return /kartoffel/.test(n) ? 200 : 60;
+  if (/pflanzliche proteinlieferanten/.test(c)) return 120;
+  if (/gemuse|fruchte/.test(c)) return /getrocknet|dorr/.test(n) ? 30 : 150;
+  if (/susigkeiten|sussigkeiten|snacks/.test(c)) return 30;
+  return 100;
+}
+const SRC_EXCL = /pulver|getrocknet, gemahlen|gewurz|kraut|rosmarin|thymian|oregano|basilikum|petersilie|schnittlauch|minze|melisse|dill|koriander|kresse|salbei|barlauch|liebstockel|alge|hefe|kleie|keim(?!ol)|backpulver|bouillon|instant|ersatz/;
+const _srcCache = {};
+function topSources(k, limit = 8, plant = false) {
+  const ck = k + (plant ? ':p' : ''); if (_srcCache[ck]) return _srcCache[ck];
+  const out = []; const seen = new Set();
+  for (const f of S.swiss) {
+    if (!f.id.startsWith('ch:g')) continue;
+    const c = norm(f.cat || ''), n = norm(f.name);
+    if (/^gerichte|^verschiedenes|speziallebensmittel|alkoholhaltige/.test(c) || SRC_EXCL.test(n)) continue;
+    if (plant && /fleisch|fisch|eier|milch|kase|wurst|innereien|blut/.test(c + ' ' + n)) continue;
+    const v = f.per100[k]; if (!v) continue;
+    const por = portionFor(f); const amt = v * por / 100;
+    out.push({ f, por, amt });
+  }
+  out.sort((a, b) => b.amt - a.amt);
+  const res = [];
+  for (const x of out) { const key = norm(x.f.name).split(/[ ,(]/)[0]; if (seen.has(key)) continue; seen.add(key); res.push(x); if (res.length >= limit) break; }
+  return (_srcCache[ck] = res);
+}
+function infoSheet(k, cur) {
+  const nd = NUTR_BY[k], K0 = KNOW[k] || {}, R = refs()[k];
+  const sec = (t, x, ic) => x ? `<div class="kb"><div class="kt">${ic ? `<span class="kdot" style="background:${ic}"></span>` : ''}${t}</div><div class="kx">${esc(x)}</div></div>` : '';
+  const curH = cur != null && isFinite(cur) ? `<div class="card" style="padding:16px 18px"><div class="between"><div><div class="label">Heute bzw. ausgewählt</div><div style="font-size:26px;font-weight:500;margin-top:4px" class="num">${fmt(cur, 'auto')} <span class="small muted">${nd.unit}</span></div></div>${R ? `<div style="text-align:right"><div class="label">${R.max ? 'Obergrenze' : 'Referenz'}</div><div class="num" style="margin-top:4px">${fmt(R.v, 'auto')} ${nd.unit}</div><div class="small muted">${fmt(cur / R.v * 100)} %</div></div>` : ''}</div>${R ? `<div class="bar" style="margin-top:12px"><i style="width:${clamp(cur / R.v, 0, 1) * 100}%;background:${R.max ? (cur > R.v ? 'var(--rose)' : 'var(--mint)') : cur / R.v >= 1 ? 'var(--mint)' : cur / R.v >= .66 ? 'var(--butter)' : 'var(--peach)'}"></i></div>` : ''}</div>` : '';
+  const showSrc = !['kcal', 'water', 'alc', 'caf', 'sugar', 'salt', 'na', 'cl', 'chol', 'sfa'].includes(k);
+  let src = '';
+  if (showSrc && S.swissReady) {
+    const all = topSources(k), pl = topSources(k, 6, true);
+    const plOnly = pl.filter(x => !all.includes(x) && !all.some(y => y.f === x.f));
+    const list = [...all, ...plOnly]; infoSheet._list = list;
+    const row = (x, i) => `<button class="res" data-a="infoAdd" data-i="${i}"><div class="n"><div class="a">${esc(x.f.name)}</div><div class="b">${x.por} ${x.f.isDrink ? 'ml' : 'g'} · ${fmt(x.f.per100[k], 'auto')} ${nd.unit}/100 g</div></div><div class="k" style="text-align:right"><b style="font-weight:500">${fmt(x.amt, 'auto')} ${nd.unit}</b>${R && !R.max ? `<div class="tiny muted">${fmt(x.amt / R.v * 100)} % der Referenz</div>` : ''}</div></button>`;
+    src = `<div class="sec-t">Besonders reich daran · pro Portion</div>` + all.map((x, i) => row(x, i)).join('') + (plOnly.length ? `<div class="sec-t">Pflanzliche Quellen</div>` + plOnly.map((x, i) => row(x, all.length + i)).join('') : '') + `<p class="tiny muted" style="margin:8px 2px 0">Quelle: Schweizer Nährwertdatenbank. Portionen sind typische Mengen. Ein Tipp auf ein Lebensmittel trägt es ein.</p>`;
+  }
+  openSheet(nd.label, `${curH}
+    ${sec('Funktion', K0.f)}${sec('Zu wenig', K0.lo, 'var(--peach)')}${sec('Zu viel', K0.hi, 'var(--rose)')}${sec('Obergrenze', K0.ul, 'var(--lav)')}${sec('Hinweis', K0.note, 'var(--mint)')}
+    ${src}
+    <p class="tiny muted" style="margin:16px 2px 0">Allgemeine Information auf Basis der D-A-CH-Referenzwerte und der EFSA-Obergrenzen. Ersetzt keine ärztliche Abklärung. Ein einzelner Tag erlaubt keine Aussage über einen Mangel.</p>`);
+}
+
+/* ---------- Symptomtracker ---------- */
+const SYM_COL = ['var(--peach)', 'var(--mint)', 'var(--lav)', 'var(--sky)', 'var(--rose)', 'var(--butter)'];
+const symList = () => S.settings.symptoms?.length ? S.settings.symptoms : ['Bauchschmerzen', 'Übelkeit', 'Kopfschmerzen'];
+const symColor = t => SYM_COL[Math.max(0, symList().indexOf(t)) % SYM_COL.length];
+function symptomsCard(d) {
+  const L = (S.days[d]?.symptoms || []).slice().sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+  return `<div class="card meal"><div class="hd"><span class="badge" style="background:var(--peach-s);color:var(--ink2)">${I('pulse')}</span><div class="t"><h3>Symptome</h3><div class="s">${L.length ? L.length + ' Eintr' + (L.length > 1 ? 'äge' : 'ag') : 'Keine Beschwerden erfasst'}</div></div></div>
+    ${L.map(x => `<button class="item" data-a="editSym" data-id="${x.id}" style="width:100%;text-align:left"><span class="kdot" style="width:10px;height:10px;background:${symColor(x.type)}"></span><div class="n"><div class="a">${esc(x.type)}</div><div class="b">${x.time || ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><div class="r">${x.int}/10<div class="bar" style="width:54px;margin-top:5px"><i style="width:${x.int * 10}%;background:${symColor(x.type)}"></i></div></div></button>`).join('')}
+    <button class="add" data-a="editSym">${I('plus')} Symptom erfassen</button></div>`;
+}
+function symSheet(id) {
+  const D = day(S.date); const x = id ? D.symptoms?.find(y => y.id === id) : null;
+  const types = symList(); const t0 = x?.type || types[0];
+  const sh = openSheet(x ? 'Symptom bearbeiten' : 'Symptom erfassen', `
+    <div class="chips" style="flex-wrap:wrap;margin-bottom:14px" id="symT">${types.map(t => `<button class="chip ${t === t0 ? 'on' : ''}" data-a="symType" data-t="${esc(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-a="symNew">${I('plus').replace('<svg', '<svg width="14" height="14" style="margin-right:4px"')}Eigenes</button></div>
+    <label class="field"><span>Intensität: <b id="symV">${x?.int ?? 5}</b> / 10</span><input type="range" min="1" max="10" step="1" id="symI" value="${x?.int ?? 5}" style="width:100%;accent-color:#1C1C21"></label>
+    <div class="between small muted" style="margin:-6px 4px 14px"><span>1 kaum spürbar</span><span>10 stärkste vorstellbar</span></div>
+    <label class="field"><span>Uhrzeit</span><input class="inp" type="time" id="symTm" value="${x?.time || nowHM()}"></label>
+    <label class="field"><span>Notiz (optional)</span><input class="inp" id="symN" value="${esc(x?.note || '')}" placeholder="z. B. nach dem Mittagessen, Dauer 2 h"></label>
+    <button class="btn full" data-a="saveSym">Speichern</button>
+    ${x ? `<button class="btn danger full" style="margin-top:10px" data-a="delSym">${I('trash')} Löschen</button>` : ''}`);
+  sh._sym = x; sh._type = t0;
+  $('#symI', sh).addEventListener('input', e => { $('#symV', sh).textContent = e.target.value; });
+}
+function symAnalysis(all) {
+  const types = new Set(symList()); for (const d of all) for (const x of S.days[d]?.symptoms || []) types.add(x.type);
+  const rows = [...types].map(t => {
+    const per = all.map(d => { const L = (S.days[d]?.symptoms || []).filter(x => x.type === t); return L.length ? Math.max(...L.map(x => x.int)) : 0; });
+    const ints = all.flatMap(d => (S.days[d]?.symptoms || []).filter(x => x.type === t).map(x => x.int));
+    return { t, per, days: per.filter(v => v > 0).length, n: ints.length, avg: ints.length ? ints.reduce((a, b) => a + b, 0) / ints.length : 0, max: Math.max(0, ...ints) };
+  });
+  const any = rows.some(r => r.n);
+  const W = 340, cell = Math.min(14, W / all.length);
+  const dots = r => `<svg class="chart" viewBox="0 0 ${W} 18">${r.per.map((v, i) => `<circle cx="${(i + .5) * (W / all.length)}" cy="9" r="${(cell / 2 - 1).toFixed(1)}" fill="${v ? symColor(r.t) : '#ECEBE7'}" opacity="${v ? (0.35 + v / 10 * 0.65).toFixed(2) : 1}"/>`).join('')}</svg>`;
+  return `<div class="card"><div class="label">Symptome · alle Tage im Zeitraum</div>
+    ${any ? rows.map(r => `<div class="nr"><div class="top2"><span><span class="kdot" style="background:${symColor(r.t)}"></span>${esc(r.t)}</span><span class="v">${r.days} / ${all.length} Tage<span class="muted">${r.n ? ` · Ø ${fmt(r.avg, 1)} · max ${r.max}` : ''}</span></span></div><div style="margin-top:6px">${dots(r)}</div></div>`).join('') + '<p class="tiny muted" style="margin:8px 2px 0">Jeder Punkt ist ein Tag. Je kräftiger die Farbe, desto höher die maximale Intensität. Symptome werden unabhängig von der Tagesbestätigung gezählt.</p>' : '<div class="empty">Im Zeitraum keine Symptome erfasst.</div>'}
+    ${any ? symFoods(all) : ''}</div>`;
+}
+function symFoods(all) {
+  // Lebensmittel, die an Tagen mit Symptomen häufiger vorkamen als an Tagen ohne (rein beschreibend)
+  const withS = all.filter(d => (S.days[d]?.symptoms || []).length), without = all.filter(d => !(S.days[d]?.symptoms || []).length && eaten(d).length);
+  if (withS.length < 2 || without.length < 2) return '<p class="tiny muted" style="margin:10px 2px 0">Ab mindestens 2 Tagen mit und 2 Tagen ohne Symptome werden hier Lebensmittel angezeigt, die an Symptomtagen häufiger gegessen wurden.</p>';
+  const cnt = ds => { const m = {}; for (const d of ds) for (const nm of new Set(eaten(d).filter(e => e.meal !== 'drink' || e.dtype !== 'Wasser').map(e => e.name))) m[nm] = (m[nm] || 0) + 1; return m; };
+  const a = cnt(withS), b = cnt(without);
+  const L = Object.keys(a).map(nm => ({ nm, pa: a[nm] / withS.length, pb: (b[nm] || 0) / without.length })).filter(x => x.pa >= 0.5 && x.pa - x.pb >= 0.3).sort((x, y) => (y.pa - y.pb) - (x.pa - x.pb)).slice(0, 6);
+  return `<div class="label" style="margin-top:16px">Häufiger an Symptomtagen</div>${L.length ? L.map(x => `<div class="nr"><div class="top2"><span>${esc(x.nm)}</span><span class="v">${fmt(x.pa * 100)} %<span class="muted"> vs. ${fmt(x.pb * 100)} %</span></span></div></div>`).join('') : '<p class="small muted" style="margin:6px 2px 0">Keine auffälligen Unterschiede.</p>'}
+    <p class="tiny muted" style="margin:8px 2px 0">Anteil der Tage mit bzw. ohne Symptome, an denen das Lebensmittel gegessen wurde. Das ist ein Hinweis, kein Nachweis eines Zusammenhangs. Bei wiederkehrenden Beschwerden ärztlich abklären lassen.</p>`;
 }
 
 /* ---------- Ansicht: Tag ---------- */
@@ -426,6 +591,7 @@ function viewDay() {
   <button class="card flat between" data-a="dayNutr" style="width:100%;padding:14px 18px"><span class="row"><span class="badge" style="background:var(--lav-s);color:#5B4A9E">${I('spark')}</span><span style="text-align:left"><div>Vitamine & Mineralstoffe</div><div class="small muted">Alle Nährwerte des Tages</div></span></span><span class="chev">${I('right')}</span></button>
   ${hasPlan ? `<div class="card flat between" style="padding:14px 18px"><div><div>${planned(d).length} geplante Einträge</div><div class="small muted">${fmt(plan.kcal)} kcal noch nicht als gegessen markiert</div></div><button class="btn sm soft" data-a="eatAll">Alle gegessen</button></div>` : ''}
   ${meals}
+  ${symptomsCard(d)}
   ${confirmCard(d)}
   ${notesCard(d)}
   `;
@@ -494,7 +660,7 @@ function viewCal() {
     const hasE = X?.entries?.some(e => !e.planned); const onlyPlan = X?.entries?.length && !hasE;
     if (!out && X?.confirmed) { conf++; sum += k; }
     const cls = ['d', out ? 'out' : '', c === td ? 'today' : '', X?.confirmed ? 'ok' : hasE ? 'has' : onlyPlan ? 'plan' : ''].join(' ');
-    cells += `<button class="${cls}" data-a="goDate" data-d="${c}">${parseYmd(c).getDate()}${hasE ? `<span class="kc">${fmt(k)}</span>` : onlyPlan ? '<span class="kc">geplant</span>' : ''}</button>`;
+    cells += `<button class="${cls}" data-a="goDate" data-d="${c}">${X?.symptoms?.length ? '<span class="symdot"></span>' : ''}${parseYmd(c).getDate()}${hasE ? `<span class="kc">${fmt(k)}</span>` : onlyPlan ? '<span class="kc">geplant</span>' : ''}</button>`;
     c = addDays(c, 1);
     if (i >= 34 && c > last && (i + 1) % 7 === 0) break;
   }
@@ -503,7 +669,7 @@ function viewCal() {
   <div class="card">
     <div class="between" style="margin-bottom:12px"><button class="iconbtn" data-a="shiftMonth" data-n="-1">${I('left')}</button><h2>${MON[m - 1]} ${y}</h2><button class="iconbtn" data-a="shiftMonth" data-n="1">${I('right')}</button></div>
     <div class="cal">${cells}</div>
-    <div class="legend" style="margin-top:14px"><span><i style="background:var(--lav-s);border:1.5px solid var(--lav)"></i>bestätigt</span><span><i style="border:1.5px dashed #CFCDC6"></i>erfasst, nicht bestätigt</span><span><i style="border:1.5px dotted var(--lav)"></i>geplant</span></div>
+    <div class="legend" style="margin-top:14px"><span><i style="background:var(--lav-s);border:1.5px solid var(--lav)"></i>bestätigt</span><span><i style="border:1.5px dashed #CFCDC6"></i>erfasst, nicht bestätigt</span><span><i style="border:1.5px dotted var(--lav)"></i>geplant</span><span><i style="background:var(--peach);border-radius:50%"></i>Symptome</span></div>
   </div>
   <div class="grid2"><div class="mini"><div class="v">${conf}</div><div class="l">bestätigte Tage</div></div><div class="mini"><div class="v">${conf ? fmt(sum / conf) : '–'}</div><div class="l">Ø kcal (bestätigt)</div></div></div>
   <button class="btn sec full" style="margin-top:12px" data-a="anaMonth">Monatsanalyse öffnen</button>`;
@@ -528,7 +694,7 @@ function viewAna() {
     <div class="grid2"><label class="field" style="margin:0"><span>Von</span><input class="inp" type="date" value="${from}" data-in="periodFrom"></label><label class="field" style="margin:0"><span>Bis</span><input class="inp" type="date" value="${to}" data-in="periodTo"></label></div>
     <div class="between" style="margin-top:12px"><span class="small muted">${fullDate(from)} – ${fullDate(to)} · ${all.length} Tage</span><span class="pill" style="background:var(--lav-s);color:#4B3C8A">${n} / ${all.length} bestätigt</span></div>
   </div>`;
-  if (!n) return h + `<div class="card empty">Im gewählten Zeitraum gibt es keine bestätigten Tage.<br><span class="small">Unbestätigte Tage werden nicht berücksichtigt.</span></div>`;
+  if (!n) return h + symAnalysis(all) + `<div class="card empty">Im gewählten Zeitraum gibt es keine bestätigten Tage.<br><span class="small">Unbestätigte Tage werden nicht berücksichtigt.</span></div>`;
   const T = {}; for (const d of conf) T[d] = totals(eaten(d));
   const avg = k => conf.reduce((s, d) => s + T[d].t[k], 0) / n;
   const anyMiss = k => conf.some(d => T[d].miss[k] > 0 && T[d].miss[k] < T[d].n);
@@ -587,6 +753,7 @@ function viewAna() {
     <div class="label" style="margin-top:16px">Nach Getränkeart · gesamt</div>
     ${Object.keys(types).length ? Object.entries(types).sort((a, b) => b[1] - a[1]).map(([t, v]) => `<div class="nr"><div class="top2"><span>${t}</span><span class="v">${fmt(v)} ml<span class="muted"> · ${fmt(v / tSum * 100)} % · Ø ${fmt(v / n)} ml/Tag</span></span></div><div class="bar"><i style="width:${v / tSum * 100}%;background:${DTYPE_COL[t]}"></i></div></div>`).join('') : '<div class="empty">Keine Getränke erfasst.</div>'}
     <p class="tiny muted" style="margin:8px 2px 0">Koffeinwerte sind Schätzwerte pro Getränkeart (nicht in der Schweizer Nährwertdatenbank enthalten).</p></div>`;
+  h += symAnalysis(all);
   return h;
 }
 
@@ -609,6 +776,9 @@ function viewSet() {
   <div class="card"><h3 style="margin-bottom:12px">Tagesbestätigung</h3>
     <label class="field"><span>Bestätigungsabfrage beim Öffnen ab</span><input class="inp" type="time" value="${s.remind}" data-set="remind"></label>
     <p class="small muted" style="margin:0 4px">Öffnest du die App nach dieser Uhrzeit und ist der Tag noch nicht bestätigt, erscheint die Bestätigung automatisch. Die Mitteilung um 21:00 richtest du in der App «Kurzbefehle» ein (Automation → Tageszeit → «Mitteilung anzeigen»).</p></div>
+  <div class="card"><h3 style="margin-bottom:12px">Symptome</h3>
+    <div class="chips" style="flex-wrap:wrap">${symList().map(t => `<button class="chip" data-a="rmSymType" data-t="${esc(t)}">${esc(t)} ${I('x').replace('<svg', '<svg width="12" height="12" style="margin-left:6px"')}</button>`).join('')}<button class="chip" data-a="addSymType">${I('plus').replace('<svg', '<svg width="14" height="14" style="margin-right:4px"')}Hinzufügen</button></div>
+    <p class="small muted" style="margin:10px 4px 0">Entfernen betrifft nur die Auswahlliste. Bereits erfasste Einträge bleiben erhalten.</p></div>
   <div class="card"><h3 style="margin-bottom:12px">Datenquellen</h3>
     <p class="small muted" style="margin:0 4px 12px">Schweizer Nährwertdatenbank V 7.1 (offline, ${S.swiss.length} Lebensmittel) · Open Food Facts · USDA FoodData Central.</p>
     ${inp('usdaKey', 'USDA-API-Schlüssel (optional)', 'text', 'leer = DEMO_KEY (begrenzt)')}
@@ -697,14 +867,14 @@ async function onlineSearch() {
 }
 
 /* Menge wählen / Eintrag bearbeiten */
-function amountSheet(food, entry) {
+function amountSheet(food, entry, o = {}) {
   const isEdit = !!entry;
   const date = entry ? S.date : ctx.date;
   const meal0 = entry ? entry.meal : ctx.meal;
   const isDrink = meal0 === 'drink' || food.isDrink;
   const units = ['g']; if (isDrink || food.density) units.push('ml'); if (food.portion) units.push('portion');
-  const unit0 = entry ? entry.unit : (meal0 === 'drink' ? 'ml' : 'g');
-  const amt0 = entry ? entry.amount : (meal0 === 'drink' ? 250 : food.portion ? 1 : 100);
+  const unit0 = entry ? entry.unit : o.unit || (meal0 === 'drink' ? 'ml' : food.portion ? 'portion' : 'g');
+  const amt0 = entry ? entry.amount : o.amount || (meal0 === 'drink' ? 250 : food.portion ? 1 : 100);
   const isPlanned = entry ? entry.planned : date > todayStr();
   const mealOpts = [...MEALS, DRINK].map(m => `<option value="${m.k}" ${m.k === meal0 ? 'selected' : ''}>${m.label}</option>`).join('');
   const sh = openSheet(isEdit ? 'Eintrag bearbeiten' : 'Menge', `
@@ -971,6 +1141,15 @@ const A = {
   saveRef: () => { const sh = topSheet(); const o = {}; $$('[data-ref]', sh).forEach(i => { const v = num(i.value); if (v != null) o[i.dataset.ref] = v; }); S.settings.refOverride = o; saveSettings(); closeSheet(); render(); toast('Gespeichert'); },
   resetRef: () => { S.settings.refOverride = {}; saveSettings(); closeSheet(); render(); },
   exportData,
+  addSymType: () => { const t = (prompt('Name des Symptoms:') || '').trim(); if (!t || symList().includes(t)) return; S.settings.symptoms = [...symList(), t]; saveSettings(); render(); },
+  rmSymType: el => { if (!confirm(`«${el.dataset.t}» aus der Auswahl entfernen?`)) return; S.settings.symptoms = symList().filter(t => t !== el.dataset.t); saveSettings(); render(); },
+  info: el => infoSheet(el.dataset.k, el.dataset.v === '' ? null : +el.dataset.v),
+  infoAdd: el => { const x = infoSheet._list[+el.dataset.i]; ctx = { date: S.date, meal: x.f.isDrink ? 'drink' : 'snack', q: '' }; amountSheet(x.f, null, { amount: x.por, unit: x.f.isDrink ? 'ml' : 'g' }); },
+  editSym: el => symSheet(el.dataset.id),
+  symType: el => { const sh = topSheet(); sh._type = el.dataset.t; $$('#symT .chip', sh).forEach(c => c.classList.toggle('on', c.dataset.t === sh._type)); },
+  symNew: () => { const t = (prompt('Name des Symptoms (z. B. Blähungen, Müdigkeit):') || '').trim(); if (!t) return; if (!symList().includes(t)) { S.settings.symptoms = [...symList(), t]; saveSettings(); } closeSheet(); symSheet(); const sh = topSheet(); sh._type = t; $$('#symT .chip', sh).forEach(c => c.classList.toggle('on', c.dataset.t === t)); },
+  saveSym: () => { const sh = topSheet(); const D = day(S.date); D.symptoms = D.symptoms || []; const data = { type: sh._type, int: +$('#symI', sh).value, time: $('#symTm', sh).value, note: $('#symN', sh).value.trim() }; if (sh._sym) Object.assign(sh._sym, data); else D.symptoms.push({ id: uid(), ...data }); saveDay(S.date); closeSheet(); render(); toast('Gespeichert'); },
+  delSym: () => { const sh = topSheet(); const D = day(S.date); D.symptoms = D.symptoms.filter(x => x !== sh._sym); saveDay(S.date); closeSheet(); render(); },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;

@@ -207,3 +207,10 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:14px 0}
 
 .chev svg{width:18px;height:18px;color:var(--muted)}
 .field{min-width:0}
+.kb{background:#fff;border-radius:16px;padding:13px 15px;margin-bottom:8px}
+.kt{font-size:12px;color:var(--muted);letter-spacing:.03em;text-transform:uppercase;display:flex;align-items:center;gap:7px}
+.kx{margin-top:5px;font-size:14.5px;line-height:1.45}
+.kdot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;margin-right:6px;vertical-align:1px}
+.kt .kdot{margin-right:0}
+.ii{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid #CFCDC6;color:var(--muted);font-size:9.5px;font-style:italic;font-family:var(--serif);margin-left:7px;vertical-align:1px}
+.cal .d .symdot{position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--peach)}
