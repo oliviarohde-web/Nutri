@@ -5,7 +5,7 @@
    (V 7.1, BLV), Open Food Facts, USDA FoodData Central.
    ========================================================= */
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -470,7 +470,7 @@ function portionFor(f) {
   if (/susigkeiten|sussigkeiten|snacks/.test(c)) return 30;
   return 100;
 }
-const SRC_EXCL = /pulver|getrocknet, gemahlen|gewurz|kraut|rosmarin|thymian|oregano|basilikum|petersilie|schnittlauch|minze|melisse|dill|koriander|kresse|salbei|barlauch|liebstockel|alge|hefe|kleie|keim(?!ol)|backpulver|bouillon|instant|ersatz/;
+const SRC_EXCL = /pulver|getrocknet, gemahlen|gewurz|kraut|rosmarin|thymian|oregano|basilikum|petersilie|schnittlauch|minze|melisse|dill|koriander|kresse|salbei|barlauch|liebstockel|alge|hefe|kleie|keim(?!ol)|backpulver|bouillon|instant|ersatz|energy/;
 const _srcCache = {};
 function topSources(k, limit = 8, plant = false) {
   const ck = k + (plant ? ':p' : ''); if (_srcCache[ck]) return _srcCache[ck];
@@ -555,6 +555,247 @@ function symFoods(all) {
   const L = Object.keys(a).map(nm => ({ nm, pa: a[nm] / withS.length, pb: (b[nm] || 0) / without.length })).filter(x => x.pa >= 0.5 && x.pa - x.pb >= 0.3).sort((x, y) => (y.pa - y.pb) - (x.pa - x.pb)).slice(0, 6);
   return `<div class="label" style="margin-top:16px">Häufiger an Symptomtagen</div>${L.length ? L.map(x => `<div class="nr"><div class="top2"><span>${esc(x.nm)}</span><span class="v">${fmt(x.pa * 100)} %<span class="muted"> vs. ${fmt(x.pb * 100)} %</span></span></div></div>`).join('') : '<p class="small muted" style="margin:6px 2px 0">Keine auffälligen Unterschiede.</p>'}
     <p class="tiny muted" style="margin:8px 2px 0">Anteil der Tage mit bzw. ohne Symptome, an denen das Lebensmittel gegessen wurde. Das ist ein Hinweis, kein Nachweis eines Zusammenhangs. Bei wiederkehrenden Beschwerden ärztlich abklären lassen.</p>`;
+}
+
+
+/* ---------- Assistent: Tagesanalyse, Muster, Übergabe an Claude ---------- */
+const BENEFIT = {
+  fiber: 'Fördert die Darmgesundheit und sättigt lange. Eine hohe Zufuhr ist mit einem tieferen Risiko für Darmkrebs, Typ-2-Diabetes und Herz-Kreislauf-Erkrankungen verbunden.',
+  prot: 'Unterstützt Erhalt und Aufbau von Muskelmasse und sättigt gut.',
+  omega3: 'Langkettige Omega-3-Fettsäuren (EPA/DHA) senken die Triglyceride und schützen Herz und Gefässe.',
+  fe: 'Wichtig für den Sauerstofftransport. Viele Frauen sind mit Eisen knapp versorgt.',
+  ca: 'Baustein für Knochen und Zähne, wichtig für die Knochendichte im Alter.',
+  mg: 'Unterstützt Muskel- und Nervenfunktion und den Energiestoffwechsel.',
+  vitC: 'Stärkt Immunsystem und Bindegewebe und verbessert die Aufnahme von pflanzlichem Eisen.',
+  folate: 'Wichtig für Zellteilung und Blutbildung.',
+  b12: 'Wichtig für Blutbildung und Nervensystem.',
+  i: 'Nötig für die Schilddrüsenhormone, die den Stoffwechsel steuern.',
+  zn: 'Unterstützt Immunsystem, Haut und Wundheilung.',
+  se: 'Schützt die Zellen vor oxidativem Stress und unterstützt die Schilddrüse.',
+  k: 'Wirkt dem Blutdruckanstieg durch Natrium entgegen.',
+  vitE: 'Schützt die Zellmembranen vor Oxidation.',
+  vitD: 'Unterstützt Knochen, Muskeln und Immunsystem und ist über die Nahrung schwer zu erreichen.',
+  vitA: 'Wichtig für Sehen, Haut, Schleimhäute und Immunsystem.',
+  water: 'Eine gute Flüssigkeitsversorgung unterstützt Konzentration, Leistungsfähigkeit und Verdauung.',
+};
+const PRIO = ['fiber', 'prot', 'omega3', 'fe', 'ca', 'mg', 'vitC', 'folate', 'b12', 'i', 'zn', 'se', 'k', 'vitE', 'vitA', 'vitD', 'water'];
+const MICRO_SCORE = ['vitA', 'b1', 'b2', 'niacinEq', 'b6', 'folate', 'b12', 'panto', 'vitC', 'vitE', 'k', 'ca', 'mg', 'fe', 'zn', 'i', 'se'];
+const firstSentence = s => (s || '').split(/(?<=\.)\s/)[0];
+function isNatSugar(e) {
+  const s = norm((e.sub || '') + ' ' + e.name);
+  if (/gezuckert|schoko|kakao|vanille|sirup|honig|konfi|glace|dessert|fruchtjoghurt|fruchtquark|aromatisiert|eistee|limonade|cola|saft|nektar|smoothie|kondensmilch|riegel|musli|guetzli|kuchen/.test(s)) return false;
+  return /milch|joghurt|quark|kefir|fruchte frisch|gemuse|\broh\b|nature/.test(s);
+}
+function contrib(entries, k, top = 3, filter) {
+  const L = []; let tot = 0;
+  for (const e of entries) { if (filter && !filter(e)) continue; const v = eVal(e, k); if (!v) continue; tot += v; const ex = L.find(x => x.name === e.name); if (ex) ex.v += v; else L.push({ name: e.name, v }); }
+  L.sort((a, b) => b.v - a.v);
+  return L.slice(0, top).map(x => ({ ...x, pct: tot ? x.v / tot : 0 }));
+}
+const shortName = n => n.split(',')[0].replace(/\s*\(.*?\)/g, '');
+const fmtContrib = (L, unit) => L.map(x => `${shortName(x.name)} ${fmt(x.pct * 100)} %`).join(' · ');
+function sourceTip(k) {
+  if (!S.swissReady) return '';
+  const a = topSources(k, 8), p = topSources(k, 6, true);
+  const pick = [];
+  const an = a.find(x => !/leber|niere|blut/.test(norm(x.f.name))); if (an) pick.push(an);
+  for (const x of p) { if (pick.length >= 3) break; if (!pick.some(y => shortName(y.f.name) === shortName(x.f.name))) pick.push(x); }
+  const u = NUTR_BY[k].unit;
+  return pick.map(x => `${shortName(x.f.name)} (${x.por} g ≈ ${fmt(x.amt, 'auto')} ${u})`).join(', ');
+}
+function dayAnalysis(d) {
+  const E = eaten(d); if (!E.length) return null;
+  const T = totals(E), t = T.t, st = S.settings, R = refs();
+  const pct = k => R[k] ? t[k] / R[k].v : null;
+  const allMiss = k => T.miss[k] === T.n;
+  const ml = E.filter(e => e.meal === 'drink').reduce((s, e) => s + drinkMl(e), 0);
+  const freeSugar = E.filter(e => !isNatSugar(e)).reduce((s, e) => s + (eVal(e, 'sugar') || 0), 0);
+  const sfaPct = t.kcal ? t.sfa * 9 / t.kcal : 0;
+  const o3 = (t.epa || 0) + (t.dha || 0);
+  // Punktzahl
+  const lin = (dev, ok, zero) => clamp(1 - (dev - ok) / (zero - ok), 0, 1);
+  const pE = st.kcal ? lin(Math.abs(t.kcal - st.kcal) / st.kcal, 0.05, 0.3) : 1;
+  const pP = st.prot ? clamp(t.prot / st.prot, 0, 1) : 1;
+  const pC = st.carb ? lin(Math.abs(t.carb - st.carb) / st.carb, 0.1, 0.5) : 1;
+  const pF = st.fat ? lin(Math.abs(t.fat - st.fat) / st.fat, 0.1, 0.5) : 1;
+  const mk = MICRO_SCORE.filter(k => R[k] && !allMiss(k));
+  const pM = mk.length ? mk.reduce((s, k) => s + Math.min(1, t[k] / R[k].v), 0) / mk.length : 0;
+  const pFi = clamp(t.fiber / (R.fiber?.v || 30), 0, 1);
+  const pSu = lin(freeSugar, 50, 100), pSa = lin(t.salt, 5, 10), pSf = lin(sfaPct, 0.10, 0.20);
+  const pW = st.water ? clamp(ml / st.water, 0, 1) : 1;
+  const parts = [
+    ['Energie im Zielbereich', pE * 20, 20], ['Makronährstoffe', pP * 10 + pC * 5 + pF * 5, 20], ['Vitamine & Mineralstoffe', pM * 25, 25],
+    ['Nahrungsfasern', pFi * 10, 10], ['Zucker, Salz, gesättigte Fette', (pSu + pSa + pSf) * 5, 15], ['Flüssigkeit', pW * 10, 10],
+  ];
+  const score = Math.round(parts.reduce((s, p) => s + p[1], 0));
+  const good = [], bad = [];
+  // Stärken
+  for (const k of PRIO) {
+    if (good.length >= 4) break;
+    if (k === 'omega3') { if (o3 >= 0.25) good.push({ t: 'Omega-3 (EPA + DHA)', v: `${fmt(o3 * 1000)} mg · Empfehlung 250 mg`, x: BENEFIT.omega3 }); continue; }
+    if (k === 'water') { if (st.water && ml >= st.water) good.push({ t: 'Trinkziel erreicht', v: `${fmt(ml)} ml`, x: BENEFIT.water }); continue; }
+    if (k === 'prot') { if (st.prot && t.prot >= st.prot * 0.95) good.push({ t: 'Protein', v: `${fmt(t.prot)} g · Ziel ${fmt(st.prot)} g`, x: BENEFIT.prot }); continue; }
+    if (allMiss(k) || !R[k]) continue;
+    if (pct(k) >= 1) good.push({ t: NUTR_BY[k].label, v: `${fmt(t[k], 'auto')} ${NUTR_BY[k].unit} · ${fmt(pct(k) * 100)} % der Referenz`, x: BENEFIT[k] || '', src: fmtContrib(contrib(E, k, 2)) });
+  }
+  if (freeSugar <= 25 && t.kcal > 800) good.push({ t: 'Wenig freier Zucker', v: `≈ ${fmt(freeSugar)} g`, x: 'Die WHO empfiehlt idealerweise unter 25 g freien Zucker pro Tag. Das schützt die Zähne und senkt die Energiedichte.' });
+  // Kritisch: Energie & Makros
+  if (st.kcal && Math.abs(t.kcal - st.kcal) / st.kcal > 0.15) {
+    const over = t.kcal > st.kcal;
+    bad.push({ t: over ? 'Energie über dem Ziel' : 'Energie deutlich unter dem Ziel', v: `${fmt(t.kcal)} kcal · Ziel ${fmt(st.kcal)} (${over ? '+' : ''}${fmt((t.kcal / st.kcal - 1) * 100)} %)`, x: over ? 'Ein anhaltender Überschuss führt zu Gewichtszunahme. Einzelne Tage sind über die Woche betrachtet weniger relevant.' : 'Ein grosses Defizit über längere Zeit kann zu Müdigkeit, Verlust von Muskelmasse, tieferer Knochendichte und Zyklusstörungen führen.', src: 'Grösste Quellen: ' + fmtContrib(contrib(E, 'kcal', 3)), tip: over ? `Portion der grössten Energiequelle (${shortName(contrib(E, 'kcal', 1)[0]?.name || '')}) etwas verkleinern.` : 'Eine zusätzliche proteinreiche Zwischenmahlzeit einplanen, z. B. Joghurt mit Nüssen.' });
+  }
+  if (st.prot && t.prot < st.prot * 0.8) bad.push({ t: 'Protein unter dem Ziel', v: `${fmt(t.prot)} g · Ziel ${fmt(st.prot)} g`, x: firstSentence(KNOW.prot.lo) + ' Protein sättigt zudem stärker als Kohlenhydrate und Fett.', tip: 'Zu jeder Mahlzeit eine Proteinquelle einbauen (Ziel etwa 20–30 g pro Mahlzeit), z. B. ' + sourceTip('prot') + '.' });
+  // Begrenzer
+  if (freeSugar > 50) {
+    const L = contrib(E, 'sugar', 3, e => !isNatSugar(e));
+    bad.push({ t: 'Viel freier Zucker', v: `≈ ${fmt(freeSugar)} g · max. 50 g (WHO)`, x: KNOW.sugar.hi, src: 'Hauptquellen: ' + fmtContrib(L), tip: `${shortName(L[0]?.name || '')} reduzieren oder eine ungezuckerte Variante wählen.` });
+  }
+  if (t.sugar > 90 && freeSugar <= 50) {
+    const L = contrib(E, 'sugar', 2, isNatSugar);
+    good.push({ t: 'Zucker überwiegend natürlich', v: `${fmt(t.sugar)} g gesamt, davon ≈ ${fmt(t.sugar - freeSugar)} g aus Milch, Obst oder Gemüse`, x: `Laktose aus Milch und Zucker aus ganzem Obst zählen nach WHO nicht zu den freien Zuckern. Diese Lebensmittel liefern zusätzlich Protein, Calcium, Fasern und Vitamine. Bei Milch gilt: Wenn du Kalorien sparen möchtest, ist sie ein Hebel (${fmtContrib(L)}).` });
+  }
+  if (t.salt > 5) bad.push({ t: 'Viel Salz', v: `${fmt(t.salt, 1)} g · max. 5 g`, x: KNOW.salt.hi, src: 'Hauptquellen: ' + fmtContrib(contrib(E, 'salt', 3)), tip: 'Verarbeitete Produkte wie Käse, Brot, Wurst und Fertiggerichte sind die grössten Quellen. Mit Kräutern würzen.' });
+  if (sfaPct > 0.12) bad.push({ t: 'Viele gesättigte Fettsäuren', v: `${fmt(t.sfa)} g · ${fmt(sfaPct * 100)} % der Energie (Empfehlung unter 10 %)`, x: KNOW.sfa.hi, src: 'Hauptquellen: ' + fmtContrib(contrib(E, 'sfa', 3)), tip: 'Einen Teil von Butter, Rahm und Käse durch Raps- oder Olivenöl, Nüsse oder Samen ersetzen.' });
+  if (t.caf > 400) bad.push({ t: 'Viel Koffein', v: `${fmt(t.caf)} mg · max. 400 mg`, x: KNOW.caf.hi, tip: 'Nach 14 Uhr auf koffeinfreie Getränke wechseln. Koffein kann den Schlaf noch 6 Stunden später stören.' });
+  if (t.alc > 0) bad.push({ t: 'Alkohol', v: `${fmt(t.alc, 1)} g`, x: KNOW.alc.hi, tip: 'Alkoholfreie Alternativen wählen. Weniger ist immer besser.' });
+  if (st.water && ml < st.water * 0.75) bad.push({ t: 'Wenig getrunken', v: `${fmt(ml)} ml · Ziel ${fmt(st.water)} ml`, x: KNOW.water.lo, tip: 'Eine Wasserflasche sichtbar hinstellen und zu jeder Mahlzeit ein Glas trinken.' });
+  if (t.fiber < (R.fiber?.v || 30) * 0.66 && !allMiss('fiber')) bad.push({ t: 'Wenig Nahrungsfasern', v: `${fmt(t.fiber, 1)} g · Ziel 30 g`, x: firstSentence(KNOW.fiber.lo) + ' ' + KNOW.fiber.lo.split('. ').slice(1).join('. '), tip: 'Vollkorn statt Weissmehl, Hülsenfrüchte, Gemüse und Beeren, z. B. ' + sourceTip('fiber') + '.' });
+  // Mikronährstoffe
+  for (const k of PRIO) {
+    if (['fiber', 'prot', 'water', 'omega3'].includes(k) || !R[k] || allMiss(k)) continue;
+    const p = pct(k); if (p >= 0.66) continue;
+    const nd = NUTR_BY[k];
+    const item = { t: nd.label, v: `${fmt(t[k], 'auto')} ${nd.unit} · ${fmt(p * 100)} % der Referenz (${fmt(R[k].v, 'auto')} ${nd.unit})`, x: firstSentence(KNOW[k]?.lo), k };
+    if (k === 'vitD') { item.x = 'Über die Nahrung sind 20 µg kaum erreichbar. Im Winter bildet die Haut in der Schweiz praktisch kein Vitamin D.'; item.tip = 'Fetter Fisch hilft (z. B. ' + sourceTip('vitD') + '). Ob du supplementieren solltest, kann eine Blutbestimmung (25-OH-Vitamin-D) klären.'; }
+    else item.tip = 'Gute Quellen: ' + sourceTip(k) + '.';
+    if (k === 'i') item.x += ' Jodsalz beim Kochen ist nicht erfasst, der Wert ist deshalb vermutlich unterschätzt.';
+    if (k === 'fe') item.tip += ' Mit Vitamin C kombinieren und Kaffee oder Schwarztee nicht zur Mahlzeit trinken.';
+    bad.push(item);
+  }
+  if (o3 < 0.1 && !allMiss('epa')) bad.push({ t: 'Kaum Omega-3 (EPA + DHA)', v: `${fmt(o3 * 1000)} mg · Empfehlung 250 mg/Tag`, x: firstSentence(KNOW.dha.lo), tip: '1–2 Portionen fetter Fisch pro Woche (Lachs, Sardinen, Hering) oder Algenöl. Pflanzlich liefern Leinsamen, Baumnüsse und Rapsöl die Vorstufe ALA.' });
+  const quick = E.filter(e => e.abs).length + E.filter(e => !e.abs && e.per100 && e.per100.fe == null).length;
+  const tomorrow = bad.filter(b => b.tip).slice(0, 3).map(b => `${b.t}: ${b.tip}`);
+  return { score, parts, good, bad, tomorrow, quick, t, ml, freeSugar, confirmed: !!S.days[d]?.confirmed };
+}
+const scoreLabel = s => s >= 85 ? 'Sehr gut' : s >= 70 ? 'Gut' : s >= 50 ? 'Ausbaufähig' : 'Kritisch';
+const scoreCol = s => s >= 85 ? 'var(--mint)' : s >= 70 ? 'var(--sky)' : s >= 50 ? 'var(--butter)' : 'var(--peach)';
+function analysisHTML(d, compact) {
+  const A = dayAnalysis(d);
+  if (!A) return '<div class="card empty">Für diesen Tag sind noch keine gegessenen Einträge erfasst.</div>';
+  const item = (b, col) => `<div class="ai"><div class="ait"><span class="kdot" style="background:${col}"></span><b>${esc(b.t)}</b></div><div class="aiv num">${esc(b.v)}</div>${b.x ? `<div class="aix">${esc(b.x)}</div>` : ''}${b.src ? `<div class="aix muted">${esc(b.src)}</div>` : ''}${b.tip ? `<div class="aitip">${I('spark').replace('<svg', '<svg width="14" height="14"')}<span>${esc(b.tip)}</span></div>` : ''}</div>`;
+  return `
+  <div class="card"><div class="between"><div><div class="label">Tagesbewertung${A.confirmed ? '' : ' · vorläufig (nicht bestätigt)'}</div><div class="big" style="margin-top:8px">${A.score}<span class="small muted" style="font-size:15px"> / 100</span></div><div style="margin-top:6px"><span class="pill" style="background:${scoreCol(A.score)};color:#1C1C21">${scoreLabel(A.score)}</span></div></div>
+    <div>${ring(A.score / 100, 104, 9, scoreCol(A.score), `<text x="52" y="57" text-anchor="middle" font-size="15" fill="#1C1C21">${A.score}</text>`)}</div></div>
+    <details style="margin-top:12px"><summary class="small muted">Zusammensetzung der Punktzahl</summary>${A.parts.map(([l, v, m]) => `<div class="nr"><div class="top2"><span>${l}</span><span class="v">${fmt(v, 1)} / ${m}</span></div><div class="bar"><i style="width:${v / m * 100}%;background:var(--lav)"></i></div></div>`).join('')}
+    <p class="tiny muted" style="margin:8px 2px 0">Mikronährstoffe: Ø Erreichung der D-A-CH-Referenz (max. 100 % je Nährstoff, ohne Vitamin D). Zucker: geschätzter freier Zucker (ohne Laktose und ganzes Obst).</p></details>
+    ${A.quick ? `<p class="tiny muted" style="margin:10px 2px 0">${A.quick} Einträge ohne vollständige Mikronährstoffdaten. Diese Werte sind deshalb eher unterschätzt.</p>` : ''}</div>
+  <div class="card"><div class="label" style="margin-bottom:6px">Das war gut</div>${A.good.length ? A.good.map(b => item(b, 'var(--mint)')).join('') : '<p class="small muted">Noch keine Referenzwerte erreicht.</p>'}</div>
+  <div class="card"><div class="label" style="margin-bottom:6px">Verbesserungspotenzial</div>${A.bad.length ? A.bad.slice(0, compact ? 4 : 6).map(b => item(b, b.k ? 'var(--peach)' : 'var(--rose)')).join('') : '<p class="small muted">Keine kritischen Werte.</p>'}${compact && A.bad.length > 4 ? `<p class="small muted" style="margin-top:8px">+ ${A.bad.length - 4} weitere im Assistenten</p>` : ''}${!compact && A.bad.length > 6 ? `<details style="margin-top:6px"><summary class="small muted" style="padding:8px 0">${A.bad.length - 6} weitere anzeigen</summary>${A.bad.slice(6).map(b => item(b, b.k ? 'var(--peach)' : 'var(--rose)')).join('')}</details>` : ''}</div>
+  ${A.tomorrow.length ? `<div class="card" style="background:linear-gradient(130deg,var(--lav-s),#fff 75%)"><div class="label" style="margin-bottom:8px">Für morgen</div>${A.tomorrow.map((x, i) => `<div class="row" style="align-items:flex-start;gap:10px;padding:6px 0"><span class="num" style="font-family:var(--serif);font-size:18px;line-height:1.2">${i + 1}</span><span style="font-size:14.5px">${esc(x)}</span></div>`).join('')}</div>` : ''}
+  <p class="tiny muted" style="margin:0 4px 14px">Automatische Auswertung auf Basis der D-A-CH-Referenzwerte, WHO- und EFSA-Empfehlungen. Ein einzelner Tag erlaubt keine Aussage über einen Mangel. Keine medizinische Diagnose.</p>`;
+}
+
+/* Ernährungsmuster */
+function patterns() {
+  const t0 = todayStr(); const all = daysBetween(addDays(t0, -29), t0);
+  const D = all.filter(d => S.days[d]?.confirmed && eaten(d).length);
+  const n = D.length; const out = [];
+  if (n < 3) return { n, out };
+  const st = S.settings;
+  const avg = f => D.reduce((s, d) => s + f(d), 0) / n;
+  const mealT = (d, m, k) => totals(eaten(d).filter(e => e.meal === m)).t[k];
+  const kc = avg(d => totals(eaten(d)).t.kcal), cb = avg(d => totals(eaten(d)).t.carb);
+  // Energie- und KH-Verteilung
+  const share = [...MEALS, DRINK].map(m => ({ m, k: avg(d => mealT(d, m.k, 'kcal')), c: avg(d => mealT(d, m.k, 'carb')), p: avg(d => mealT(d, m.k, 'prot')) }));
+  const topC = share.slice().sort((a, b) => b.c - a.c)[0];
+  if (cb > 0) out.push({ ic: 'chart', t: `Die meisten Kohlenhydrate isst du ${{ breakfast: 'zum Frühstück', lunch: 'zum Mittagessen', dinner: 'zum Abendessen', snack: 'bei Snacks', drink: 'über Getränke' }[topC.m.k]}`, x: `Ø ${fmt(topC.c)} g, das sind ${fmt(topC.c / cb * 100)} % der täglichen Kohlenhydrate. Verteilung: ${share.filter(s => s.c > 0).map(s => `${s.m.label} ${fmt(s.c / cb * 100)} %`).join(', ')}.` });
+  const dinner = share.find(s => s.m.k === 'dinner');
+  if (kc && dinner.k / kc > 0.4) out.push({ ic: 'dinner', t: 'Kalorien stark auf den Abend konzentriert', x: `Ø ${fmt(dinner.k / kc * 100)} % der Energie stammen vom Abendessen. Eine gleichmässigere Verteilung kann Heisshunger am Abend reduzieren und die Sättigung über den Tag verbessern.` });
+  const snack = share.find(s => s.m.k === 'snack');
+  if (kc && snack.k / kc > 0.2) out.push({ ic: 'snack', t: 'Snacks machen einen grossen Anteil aus', x: `Ø ${fmt(snack.k)} kcal (${fmt(snack.k / kc * 100)} %) pro Tag stammen aus Snacks. Proteinreiche Snacks wie Joghurt, Nüsse oder Hüttenkäse sättigen länger.` });
+  const bf = share.find(s => s.m.k === 'breakfast');
+  if (bf.p < 20 && bf.k > 0) out.push({ ic: 'breakfast', t: 'Wenig Protein zum Frühstück', x: `Ø ${fmt(bf.p)} g. Etwa 20–30 g Protein pro Mahlzeit gelten als günstig für Sättigung und Muskelproteinsynthese, z. B. mit Skyr, Quark, Eiern oder Hüttenkäse.` });
+  // Wochentag vs. Wochenende
+  const we = D.filter(d => [0, 6].includes(parseYmd(d).getDay())), wd = D.filter(d => ![0, 6].includes(parseYmd(d).getDay()));
+  if (we.length >= 2 && wd.length >= 2) {
+    const a = we.reduce((s, d) => s + totals(eaten(d)).t.kcal, 0) / we.length, b = wd.reduce((s, d) => s + totals(eaten(d)).t.kcal, 0) / wd.length;
+    if (Math.abs(a - b) / b > 0.15) out.push({ ic: 'cal', t: `Am Wochenende ${a > b ? 'mehr' : 'weniger'} Kalorien`, x: `Ø ${fmt(a)} kcal am Wochenende gegenüber ${fmt(b)} kcal unter der Woche (${a > b ? '+' : ''}${fmt((a / b - 1) * 100)} %).` });
+  }
+  // Wiederkehrend niedrige / gute Nährstoffe
+  const R = refs();
+  const lows = [], highs = [];
+  for (const k of [...MICRO_SCORE, 'fiber']) {
+    if (!R[k]) continue;
+    const ds = D.filter(d => { const T = totals(eaten(d)); return T.miss[k] < T.n; }); if (ds.length < 3) continue;
+    const low = ds.filter(d => totals(eaten(d)).t[k] < R[k].v * 0.66).length / ds.length;
+    const ok = ds.filter(d => totals(eaten(d)).t[k] >= R[k].v).length / ds.length;
+    if (low >= 0.7) lows.push(NUTR_BY[k].label); else if (ok >= 0.7) highs.push(NUTR_BY[k].label);
+  }
+  if (lows.length) out.push({ ic: 'list', t: 'Wiederkehrend knapp', x: `An über 70 % der Tage unter zwei Dritteln der Referenz: ${lows.join(', ')}. Tippe in der Nährwertliste auf den Nährstoff, um gute Lebensmittelquellen zu sehen.`, warn: true });
+  if (highs.length) out.push({ ic: 'check', t: 'Zuverlässig gut gedeckt', x: highs.join(', ') + '.' });
+  // Zuckerquellen
+  const sugarSrc = {}; let fsTot = 0;
+  for (const d of D) for (const e of eaten(d)) { if (isNatSugar(e)) continue; const v = eVal(e, 'sugar') || 0; fsTot += v; sugarSrc[shortName(e.name)] = (sugarSrc[shortName(e.name)] || 0) + v; }
+  const fs = fsTot / n;
+  if (fs > 25) { const top = Object.entries(sugarSrc).sort((a, b) => b[1] - a[1]).slice(0, 3); out.push({ ic: 'flame', t: `Ø ≈ ${fmt(fs)} g freier Zucker pro Tag`, x: `Grösste Quellen: ${top.map(([nm, v]) => `${nm} (${fmt(v / fsTot * 100)} %)`).join(', ')}. Die WHO empfiehlt höchstens 50 g, idealerweise unter 25 g.`, warn: fs > 50 }); }
+  // Häufigste Lebensmittel
+  const freq = {}; for (const d of D) for (const nm of new Set(eaten(d).filter(e => e.meal !== 'drink').map(e => shortName(e.name)))) freq[nm] = (freq[nm] || 0) + 1;
+  const fr = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (fr.length) out.push({ ic: 'list', t: 'Am häufigsten gegessen', x: fr.map(([nm, c]) => `${nm} (${c}×)`).join(', ') + '. Abwechslung erhöht die Chance, alle Mikronährstoffe zu decken.' });
+  // Koffein spät
+  const late = D.filter(d => eaten(d).some(e => e.meal === 'drink' && (eVal(e, 'caf') || 0) > 20 && (e.time || '') >= '15:00')).length;
+  if (late / n > 0.3) out.push({ ic: 'drink', t: 'Koffein am Nachmittag oder Abend', x: `An ${late} von ${n} Tagen nach 15 Uhr. Die Halbwertszeit von Koffein beträgt etwa 3–6 Stunden. Spätes Koffein kann die Schlafqualität verringern.` });
+  // Trinken
+  if (st.water) { const reach = D.filter(d => eaten(d).filter(e => e.meal === 'drink').reduce((s, e) => s + drinkMl(e), 0) >= st.water).length; out.push({ ic: 'drink', t: `Trinkziel an ${reach} von ${n} Tagen erreicht`, x: `Ø ${fmt(avg(d => eaten(d).filter(e => e.meal === 'drink').reduce((s, e) => s + drinkMl(e), 0)))} ml pro Tag.`, warn: reach / n < 0.5 }); }
+  // Energie vs. Ziel
+  if (st.kcal) out.push({ ic: 'flame', t: `Ø ${fmt(kc)} kcal pro bestätigtem Tag`, x: `Das sind ${fmt(kc / st.kcal * 100)} % deines Ziels von ${fmt(st.kcal)} kcal. Grundlage: ${n} bestätigte Tage in den letzten 30 Tagen.` });
+  return { n, out };
+}
+
+/* Übergabe an Claude */
+function buildPrompt(q) {
+  const st = S.settings, R = refs(); const t0 = todayStr();
+  const days = daysBetween(addDays(t0, -13), t0).filter(d => S.days[d] && (S.days[d].entries.length || S.days[d].symptoms?.length));
+  let s = `${q.trim() || 'Analysiere meine Ernährung und gib mir konkrete Verbesserungsvorschläge.'}\n\n`;
+  s += `Kontext: Daten aus meiner persönlichen Ernährungs-App (Nährwerte aus der Schweizer Nährwertdatenbank, Referenzwerte D-A-CH). Bitte antworte präzise, wissenschaftlich fundiert und auf Deutsch. Nur bestätigte Tage (✓) sind vollständig getrackt.\n`;
+  s += `Profil: ${st.sex === 'm' ? 'männlich' : 'weiblich'}, ${st.age} Jahre. Ziele: ${st.kcal} kcal, Protein ${st.prot} g, KH ${st.carb} g, Fett ${st.fat} g, Trinken ${st.water} ml.\n\nLetzte 14 Tage:\n`;
+  for (const d of days) {
+    const E = eaten(d), t = totals(E).t, ml = E.filter(e => e.meal === 'drink').reduce((a, e) => a + drinkMl(e), 0);
+    s += `${fullDate(d)} ${S.days[d].confirmed ? '✓' : '(nicht bestätigt)'} | ${fmt(t.kcal)} kcal | P ${fmt(t.prot)} | KH ${fmt(t.carb)} | F ${fmt(t.fat)} | Zucker ${fmt(t.sugar)} | Fasern ${fmt(t.fiber)} | Getränke ${fmt(ml)} ml\n`;
+    for (const m of [...MEALS, DRINK]) { const L = E.filter(e => e.meal === m.k); if (L.length) s += `  ${m.label}: ${L.map(e => `${shortName(e.name)} ${e.amount ? fmt(e.amount, 'auto') + ' ' + (e.unit === 'portion' ? 'Port.' : e.unit) : fmt(eVal(e, 'kcal')) + ' kcal'}${e.time && m.k === 'drink' ? ' ' + e.time : ''}`).join(', ')}\n`; }
+    const sy = S.days[d].symptoms || []; if (sy.length) s += `  Symptome: ${sy.map(x => `${x.type} ${x.int}/10 ${x.time || ''}${x.note ? ' (' + x.note + ')' : ''}`).join(', ')}\n`;
+  }
+  const C = days.filter(d => S.days[d].confirmed && eaten(d).length);
+  if (C.length) {
+    s += `\nØ Mikronährstoffe der ${C.length} bestätigten Tage (% der Referenz):\n`;
+    s += MICRO_SCORE.concat(['vitD', 'fiber']).filter(k => R[k]).map(k => `${NUTR_BY[k].label} ${fmt(C.reduce((a, d) => a + totals(eaten(d)).t[k], 0) / C.length / R[k].v * 100)} %`).join(', ') + '\n';
+  }
+  const A = dayAnalysis(t0); if (A) s += `\nAutomatische Tagesanalyse heute: ${A.score}/100. Kritisch: ${A.bad.map(b => b.t).join(', ') || '–'}.\n`;
+  return s;
+}
+function copyText(txt) {
+  const ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta);
+  ta.select(); ta.setSelectionRange(0, txt.length); let ok = false; try { ok = document.execCommand('copy'); } catch { } ta.remove();
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => { });
+  return ok;
+}
+const ASK = ['Was kann ich bei Heisshunger (Cravings) tun?', 'Welche Muster siehst du in meiner Ernährung?', 'Was sollte ich morgen essen, um meine Nährstofflücken zu schliessen?', 'Bewerte meine letzte Woche.', 'Gibt es Zusammenhänge zwischen meinem Essen und meinen Symptomen?'];
+function viewAsst() {
+  const d = S.asstDate || todayStr(); const P = patterns();
+  return `
+  <div class="top"><div><div class="label">Persönlich</div><h1 style="margin-top:6px">Assistent</h1></div></div>
+  <div class="between" style="margin:0 0 12px"><button class="iconbtn" data-a="asstDay" data-n="-1">${I('left')}</button><div style="text-align:center"><div class="label">Tagesanalyse</div><div style="font-family:var(--serif);font-size:18px;margin-top:2px">${d === todayStr() ? 'Heute' : longDate(d)}</div></div><button class="iconbtn" data-a="asstDay" data-n="1" ${d >= todayStr() ? 'style="opacity:.3;pointer-events:none"' : ''}>${I('right')}</button></div>
+  ${analysisHTML(d)}
+  <h2 style="margin:18px 4px 10px">Ernährungsmuster</h2>
+  <div class="card">${P.n < 3 ? `<div class="empty">Muster werden ab 3 bestätigten Tagen in den letzten 30 Tagen erkannt (aktuell ${P.n}).</div>` : P.out.map(p => `<div class="ai"><div class="ait"><span class="badge" style="width:30px;height:30px;border-radius:10px;background:${p.warn ? 'var(--peach-s)' : 'var(--fill)'}">${I(p.ic).replace('<svg', '<svg width="16" height="16"')}</span><b>${esc(p.t)}</b></div><div class="aix">${esc(p.x)}</div></div>`).join('') + `<p class="tiny muted" style="margin:10px 2px 0">Grundlage: ${P.n} bestätigte Tage der letzten 30 Tage.</p>`}</div>
+  <h2 style="margin:18px 4px 10px">Frage stellen</h2>
+  <div class="card">
+    <div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${ASK.map((q, i) => `<button class="chip" data-a="askPick" data-i="${i}" style="white-space:normal;text-align:left">${esc(q)}</button>`).join('')}</div>
+    <textarea class="inp" id="askQ" placeholder="Eigene Frage, z. B. «Warum habe ich abends so oft Lust auf Süsses?»" style="min-height:90px"></textarea>
+    <button class="btn full" style="margin-top:12px" data-a="askClaude">${I('spark')} An Claude übergeben</button>
+    <p class="small muted" style="margin:10px 4px 0">Kopiert deine Frage zusammen mit einer Zusammenfassung der letzten 14 Tage (Einträge, Nährwerte, Symptome) und öffnet Claude. Falls das Textfeld dort leer ist: lange tippen → «Einsetzen».</p>
+    <button class="linkbtn" data-a="askPreview" style="margin-top:6px">Übergebene Daten ansehen</button>
+  </div>`;
 }
 
 /* ---------- Ansicht: Tag ---------- */
@@ -796,8 +1037,8 @@ function viewSet() {
 /* ---------- Rendering ---------- */
 function render() {
   const v = S.view;
-  $('#app').innerHTML = v === 'day' ? viewDay() : v === 'cal' ? viewCal() : v === 'ana' ? viewAna() : viewSet();
-  const tabs = [['day', 'Tag', 'day'], ['cal', 'Kalender', 'cal'], ['ana', 'Analyse', 'chart'], ['set', 'Profil', 'set']];
+  $('#app').innerHTML = v === 'day' ? viewDay() : v === 'cal' ? viewCal() : v === 'ana' ? viewAna() : v === 'asst' ? viewAsst() : viewSet();
+  const tabs = [['day', 'Tag', 'day'], ['cal', 'Kalender', 'cal'], ['ana', 'Analyse', 'chart'], ['asst', 'Assistent', 'spark'], ['set', 'Profil', 'set']];
   $('#tabbar').innerHTML = tabs.map(([k, l, ic]) => `<button class="tab ${v === k ? 'on' : ''}" data-a="tab" data-v="${k}">${I(ic)}<span>${l}</span></button>`).join('');
   hydratePhotos($('#app'));
   if (v === 'set') storeInfo();
@@ -1130,7 +1371,7 @@ const A = {
   copyToSheet: el => { closeSheet(); copyToSheet(el.dataset.m); },
   doCopy: () => { const sh = topSheet(); const d = $('#cd', sh).value, m = $('#cm', sh).value; if (!d) return; const list = cloneEntries(sh._src, d).map(e => ({ ...e, meal: m })); if (!list.length) return toast('Nichts zu kopieren'); day(d).entries.push(...list); saveDay(d); closeSheet(true); render(); toast(`Kopiert nach ${shortDate(d)}`); },
   confirmSheet: () => confirmSheet(false),
-  doConfirm: () => { const sh = topSheet(); if (!$('#cc', sh).checked) return toast('Bitte zuerst das Häkchen setzen'); const D = day(S.date); D.confirmed = true; D.confirmedAt = Date.now(); saveDay(S.date); closeSheet(); render(); toast('Tag bestätigt'); },
+  doConfirm: () => { const sh = topSheet(); if (!$('#cc', sh).checked) return toast('Bitte zuerst das Häkchen setzen'); const D = day(S.date); D.confirmed = true; D.confirmedAt = Date.now(); saveDay(S.date); closeSheet(); render(); toast('Tag bestätigt'); setTimeout(() => openSheet('Tagesanalyse', analysisHTML(S.date, true) + `<button class="btn full" data-a="openAsst">${I('spark')} Im Assistenten öffnen</button>`), 350); },
   unconfirm: () => { const D = day(S.date); D.confirmed = false; D.confirmedAt = null; saveDay(S.date); closeSheet(); render(); },
   editNote: el => noteSheet(el.dataset.id),
   saveNote,
@@ -1141,6 +1382,11 @@ const A = {
   saveRef: () => { const sh = topSheet(); const o = {}; $$('[data-ref]', sh).forEach(i => { const v = num(i.value); if (v != null) o[i.dataset.ref] = v; }); S.settings.refOverride = o; saveSettings(); closeSheet(); render(); toast('Gespeichert'); },
   resetRef: () => { S.settings.refOverride = {}; saveSettings(); closeSheet(); render(); },
   exportData,
+  openAsst: () => { closeSheet(true); S.asstDate = S.date; S.view = 'asst'; render(); window.scrollTo(0, 0); },
+  asstDay: el => { const d = addDays(S.asstDate || todayStr(), +el.dataset.n); if (d > todayStr()) return; S.asstDate = d; render(); },
+  askPick: el => { const t = $('#askQ'); t.value = ASK[+el.dataset.i]; t.focus(); },
+  askClaude: () => { const txt = buildPrompt($('#askQ').value); copyText(txt); toast('Kopiert – in Claude einfügen'); const url = txt.length < 6000 ? 'https://claude.ai/new?q=' + encodeURIComponent(txt) : 'https://claude.ai/new'; window.open(url, '_blank'); },
+  askPreview: () => openSheet('Übergebene Daten', `<pre style="white-space:pre-wrap;font-size:12px;line-height:1.45;background:#fff;border-radius:14px;padding:14px;font-family:ui-monospace,Menlo,monospace">${esc(buildPrompt($('#askQ')?.value || ''))}</pre>`),
   addSymType: () => { const t = (prompt('Name des Symptoms:') || '').trim(); if (!t || symList().includes(t)) return; S.settings.symptoms = [...symList(), t]; saveSettings(); render(); },
   rmSymType: el => { if (!confirm(`«${el.dataset.t}» aus der Auswahl entfernen?`)) return; S.settings.symptoms = symList().filter(t => t !== el.dataset.t); saveSettings(); render(); },
   info: el => infoSheet(el.dataset.k, el.dataset.v === '' ? null : +el.dataset.v),

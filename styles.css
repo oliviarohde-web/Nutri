@@ -214,3 +214,12 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:14px 0}
 .kt .kdot{margin-right:0}
 .ii{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid #CFCDC6;color:var(--muted);font-size:9.5px;font-style:italic;font-family:var(--serif);margin-left:7px;vertical-align:1px}
 .cal .d .symdot{position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--peach)}
+.ai{padding:12px 0;border-top:1px solid var(--line)}
+.ai:first-of-type{border-top:0}
+.ait{display:flex;align-items:center;gap:8px;font-size:15px}
+.ait b{font-weight:600}
+.aiv{font-size:13px;color:var(--ink2);margin-top:4px}
+.aix{font-size:14px;line-height:1.45;margin-top:5px}
+.aitip{display:flex;gap:7px;align-items:flex-start;margin-top:8px;background:var(--lav-s);color:#3F3278;border-radius:12px;padding:9px 11px;font-size:13.5px;line-height:1.4}
+.aitip svg{flex:none;margin-top:2px}
+.tabbar .tab{padding:0 13px}
